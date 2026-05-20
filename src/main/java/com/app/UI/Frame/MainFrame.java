@@ -1,13 +1,10 @@
 package com.app.UI.Frame;
 
 import Infrastructure.DataBase.ConnectionPool;
-import Infrastructure.logging.LoggerFactory;
 import Infrastructure.security.SessionManager;
 import com.app.Controllers.AuthController;
-import com.app.Service.PawnService;
 import com.app.UI.Components.ButtonFactory;
 import com.app.UI.Panel.*;
-import org.slf4j.Logger;
 
 import javax.swing.*;
 import java.awt.*;
@@ -50,7 +47,6 @@ public class MainFrame extends JFrame {
     private boolean      expanded = true;
     private String       activePanel = "Dashboard";
 
-    private static final Logger log = LoggerFactory.getLogger(MainFrame.class);
     private final List<NavItem>  navItems       = new ArrayList<>();
     private final AuthController authController = new AuthController();
 
@@ -77,26 +73,6 @@ public class MainFrame extends JFrame {
         getContentPane().add(buildContent(), BorderLayout.CENTER);
 
         selectPanel("Dashboard");
-        expireOverduePawnsAsync();
-    }
-
-    private void expireOverduePawnsAsync() {
-        new SwingWorker<Integer, Void>() {
-            @Override
-            protected Integer doInBackground() throws Exception {
-                return new PawnService().processOverduePawns();
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    int expired = get();
-                    log.info("Expiración automática completada. Empeños vencidos actualizados: {}", expired);
-                } catch (Exception e) {
-                    log.warn("No se pudieron procesar empeños vencidos al iniciar sesión: {}", e.getMessage());
-                }
-            }
-        }.execute();
     }
 
     // ── TOP BAR ───────────────────────────────────────────────────────────────

@@ -1,225 +1,176 @@
 package com.app.Service;
 
+
 import Infrastructure.security.SessionManager;
-import com.app.Model.Dao.EmployeeDao;
+import com.app.Config.AppConfig;
+import com.app.Model.Dao.AuthResponse;
+import com.app.Service.exceptions.ServiceException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import com.app.Model.Enum.RolUser;
 import com.app.Model.domain.Employee;
-import com.app.Utils.ValidationUtils;
-import org.mindrot.jbcrypt.BCrypt;
+import com.app.Service.EmployeeService;
 
-import java.sql.SQLException;
-import java.util.Optional;
-import java.util.UUID;
-
-/**
- * Servicio de autenticación y registro local contra PostgreSQL.
- * Utiliza BCrypt para hashing y verificación segura de contraseñas.
- */
 public class AuthService {
+    private static final String BASE_URL = AppConfig.get("SUPABASE_URL");
+    private static final String ANON_KEY = AppConfig.get("SUPABASE_ANON_KEY");
+    private static final Duration TIMEOUT = Duration.ofSeconds(60);
+    
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+    private static final ObjectMapper mapper = new ObjectMapper();
 
-    private static final int BCRYPT_COST = 12;
-    private static final int MIN_PASSWORD_LENGTH = 6;
-
-    private final EmployeeDao employeeDao;
-
-    public AuthService() {
-        this.employeeDao = new EmployeeDao();
-    }
-
-    public AuthService(EmployeeDao employeeDao) {
-        this.employeeDao = employeeDao;
-    }
-
-    /**
-     * Autentica un usuario contra la tabla {@code public.employees} verificando el hash BCrypt.
-     */
     public void Login(String email, String password) throws AuthException {
-        if (email == null || email.isBlank()) {
-            throw new AuthException("El correo electrónico es obligatorio.");
+        if(email == null || email.isBlank()) {
+        throw new AuthException("El correo electrónico es obligatorio");
         }
-        if (password == null || password.isBlank()) {
-            throw new AuthException("La contraseña es obligatoria.");
+        if(password == null || password.isBlank()) {
+            throw new AuthException("La contraseña es obligatoria");
         }
 
-        String normalizedEmail = email.trim().toLowerCase();
+        String body = String.format(
+                "{\"email\": \"%s\",\"password\":\"%s\"}", email, password);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(BASE_URL + "/auth/v1/token?grant_type=password"))
+                .header("Content-Type", "application/json")
+                .header("apikey", ANON_KEY)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
         try {
-            Optional<Employee> found = employeeDao.findByEmail(normalizedEmail);
-            if (found.isEmpty()) {
-                throw new AuthException("Correo o contraseña incorrectos.");
-            }
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
-            Employee employee = found.get();
-            if (!verifyPassword(password, employee.getPasswordHash())) {
-                throw new AuthException("Correo o contraseña incorrectos.");
+            if (response.statusCode() != 200) {
+                throw new AuthException("Correo o contraseña incorrectos");
+            }
+            AuthResponse authResponse = mapper.readValue(response.body(), AuthResponse.class);
+            String userId = authResponse.getUser().getId();
+            
+            JsonNode json = mapper.readTree(response.body());
+            String accessToken = json.get("access_token").asText();
+            String refreshToken = json.has("refresh_token") ? json.get("refresh_token").asText() : null;
+         
+
+            //Load employee from database to obtain full name and role
+            EmployeeService employeeService = new EmployeeService();
+            Employee employee;
+            try {
+                employee = employeeService.findById(userId);
+            } catch (ServiceException e) {
+                if (e.getMessage().contains("No se encontró el empleado")) {
+                    // Auto-repair: Create employee if missing
+                    String fullName = authResponse.getUser().getEmail().split("@")[0]; // Fallback name
+                    employee = new Employee(userId, authResponse.getUser().getEmail(), fullName, RolUser.Empleado, true);
+                    employeeService.create(employee);
+                } else {
+                    throw e;
+                }
             }
 
             if (!employee.isActive()) {
-                throw new AuthException("Usuario deshabilitado. Contacta al administrador.");
+                throw new AuthException("Usuario deshabilitado. Llame al administrador");
             }
 
             SessionManager.startSession(
-                    employee.getId(),
+                    userId,
                     employee.getFullName(),
-                    employee.getRol()
+                    employee.getRol(),
+                    authResponse.getAccesoToken(),
+                    authResponse.getRefreshToken()
             );
-        } catch (SQLException e) {
-            throw new AuthException("No se pudo conectar con la base de datos local: " + e.getMessage());
+        } catch (IOException | InterruptedException e) {
+            throw new AuthException("Fallo de red al conectar con Supabase Auth: " + e.getMessage());
+        } catch (ServiceException e) {
+            throw new AuthException("Fallo al conectar con la base de datos para cargar el empleado: " + e.getMessage());
         }
+
     }
 
-    /**
-     * Registro público de nuevos usuarios desde la pantalla de inicio de sesión.
-     * Siempre asigna el rol estándar {@link RolUser#Empleado}.
-     */
-    public Employee registerSelf(
-            String firstName,
-            String lastName,
-            String email,
-            String password,
-            String confirmPassword) throws AuthException {
 
-        if (firstName == null || firstName.isBlank()) {
-            throw new AuthException("El nombre es obligatorio.");
-        }
-        if (lastName == null || lastName.isBlank()) {
-            throw new AuthException("El apellido es obligatorio.");
-        }
-        if (!ValidationUtils.isValidEmail(email)) {
-            throw new AuthException("Ingresa un correo electrónico válido.");
-        }
-        validatePasswordPair(password, confirmPassword);
-
-        String cleanFirst = firstName.trim();
-        String cleanLast = lastName.trim();
-        String normalizedEmail = email.trim().toLowerCase();
-
-        try {
-            if (employeeDao.existsByEmail(normalizedEmail)) {
-                throw new AuthException("El correo electrónico ya se encuentra registrado.");
-            }
-
-            Employee employee = new Employee();
-            employee.setId(UUID.randomUUID().toString());
-            employee.setEmail(normalizedEmail);
-            employee.setFirstName(cleanFirst);
-            employee.setLastName(cleanLast);
-            employee.setFullName(cleanFirst + " " + cleanLast);
-            employee.setPasswordHash(hashPassword(password));
-            employee.setRol(RolUser.Empleado); // Nunca asignar Admin en registro público
-            employee.setActive(true);
-            employee.setSystemAdmin(false);
-
-            return employeeDao.save(employee);
-        } catch (SQLException e) {
-            if ("23505".equals(e.getSQLState())) {
-                throw new AuthException("El correo electrónico ya se encuentra registrado.");
-            }
-            throw new AuthException("Error al registrar usuario en PostgreSQL: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Registro administrativo de empleados (solo ejecutable por un Administrador).
-     */
-    public void registerEmployee(String email, String password, String fullName, RolUser role) throws AuthException {
+    // Register the employees(only admin)
+    public void registerEmployee(String email, String password, String full_name, RolUser role) throws AuthException {
         if (!SessionManager.isAdmin()) {
-            throw new AuthException("Solo el administrador puede registrar empleados.");
-        }
-        if (fullName == null || fullName.isBlank()) {
-            throw new AuthException("El nombre completo es obligatorio.");
-        }
-        if (!ValidationUtils.isValidEmail(email)) {
-            throw new AuthException("Ingresa un correo electrónico válido.");
-        }
-        if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
-            throw new AuthException("La contraseña debe tener al menos " + MIN_PASSWORD_LENGTH + " caracteres.");
+            throw new AuthException("Solo el administrador puede registrar empleados");
         }
 
-        String normalizedEmail = email.trim().toLowerCase();
-        String cleanFullName = fullName.trim();
-        RolUser effectiveRole = (role != null) ? role : RolUser.Empleado;
-
+        String body = String.format(
+                "{\"email\":\"%s\",\"password\":\"%s\",\"data\":{\"full_name\":\"%s\",\"rol\":\"%s\"}}",
+                email, password, full_name, role.name()
+        );
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(BASE_URL + "/auth/v1/signup"))
+                .header("Content-Type", "application/json")
+                .header("apikey", ANON_KEY)
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
         try {
-            if (employeeDao.existsByEmail(normalizedEmail)) {
-                throw new AuthException("Ya existe un empleado registrado con ese correo.");
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200 && response.statusCode() != 201) {
+                JsonNode err = mapper.readTree(response.body());
+                String msg = err.has("msg")
+                        ? err.get("msg").asText()
+                :err.path("message").asText("Error al registrar usuario");
+                throw new AuthException(msg);
             }
-
-            Employee employee = new Employee();
-            employee.setId(UUID.randomUUID().toString());
-            employee.setEmail(normalizedEmail);
-            String[] parts = cleanFullName.split("\\s+", 2);
-            employee.setFirstName(parts[0]);
-            employee.setLastName(parts.length > 1 ? parts[1] : "");
-            employee.setFullName(cleanFullName);
-            employee.setPasswordHash(hashPassword(password));
-            employee.setRol(effectiveRole);
-            employee.setActive(true);
-            employee.setSystemAdmin(false);
-
-            employeeDao.save(employee);
-        } catch (SQLException e) {
-            if ("23505".equals(e.getSQLState())) {
-                throw new AuthException("Ya existe un empleado registrado con ese correo.");
-            }
-            throw new AuthException("Error al registrar empleado en PostgreSQL: " + e.getMessage());
+        } catch (IOException | InterruptedException e) {
+            throw new AuthException("Error de red: " + e.getMessage());
         }
     }
 
-    /**
-     * Cierra la sesión local en memoria.
-     */
+    //LOGOUT
     public void logout() {
-        if (!SessionManager.isActive()) {
-            return;
+       if(!SessionManager.isActive()){
+       return;
         }
+        String token = SessionManager.getAccessToken();
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(BASE_URL + "/auth/v1/logout"))
+                .header("Authorization", "Bearer " + token)
+                .header("apikey", ANON_KEY)
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        try {
+            HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.discarding());
+        } catch (Exception ignored) {
+        }
+
         SessionManager.endSession();
     }
 
-    /**
-     * Actualiza la contraseña del usuario actualmente autenticado en PostgreSQL.
-     */
     public void updateCurrentUser(String newPassword) throws AuthException {
         if (!SessionManager.isActive()) {
             throw new AuthException("No hay una sesión activa.");
         }
-        if (newPassword == null || newPassword.length() < MIN_PASSWORD_LENGTH) {
-            throw new AuthException("La contraseña debe tener al menos " + MIN_PASSWORD_LENGTH + " caracteres.");
-        }
+
+        String token = SessionManager.getAccessToken();
+        String body = String.format("{\"password\": \"%s\"}", newPassword);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(BASE_URL + "/auth/v1/user"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .header("apikey", ANON_KEY)
+                .method("PUT", HttpRequest.BodyPublishers.ofString(body))
+                .build();
 
         try {
-            boolean updated = employeeDao.updatePassword(
-                    SessionManager.getEmployeeId(),
-                    hashPassword(newPassword)
-            );
-            if (!updated) {
-                throw new AuthException("No se encontró la cuenta del usuario actual.");
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                JsonNode err = mapper.readTree(response.body());
+                String msg = err.has("msg") ? err.get("msg").asText() : "Error al actualizar usuario";
+                throw new AuthException(msg);
             }
-        } catch (SQLException e) {
-            throw new AuthException("Error al actualizar contraseña en PostgreSQL: " + e.getMessage());
-        }
-    }
-
-    public static String hashPassword(String plainPassword) {
-        return BCrypt.hashpw(plainPassword, BCrypt.gensalt(BCRYPT_COST));
-    }
-
-    public static boolean verifyPassword(String plainPassword, String storedHash) {
-        if (plainPassword == null || storedHash == null || storedHash.isBlank()) {
-            return false;
-        }
-        try {
-            return BCrypt.checkpw(plainPassword, storedHash);
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-    }
-
-    private void validatePasswordPair(String password, String confirmPassword) throws AuthException {
-        if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
-            throw new AuthException("La contraseña debe tener al menos " + MIN_PASSWORD_LENGTH + " caracteres.");
-        }
-        if (confirmPassword == null || !password.equals(confirmPassword)) {
-            throw new AuthException("Las contraseñas no coinciden.");
+        } catch (IOException | InterruptedException e) {
+            throw new AuthException("Error de red: " + e.getMessage());
         }
     }
 

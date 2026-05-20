@@ -1,4 +1,4 @@
-package Infrastructure.DataBase;
+package com.app.Infrastructure.DataBase;
 
 import Infrastructure.logging.LoggerFactory;
 import com.app.Config.AppConfig;
