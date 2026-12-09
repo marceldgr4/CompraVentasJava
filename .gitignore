@@ -1,4 +1,12 @@
 .env
+logs/
+backups/*.dump
+backups/*.sql
+backups/*.tar.gz
+scratch/
+*.class
+data_local/
+logfile
 
 target/
 !.mvn/wrapper/maven-wrapper.jar
