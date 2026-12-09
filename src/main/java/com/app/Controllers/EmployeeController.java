@@ -221,12 +221,10 @@ public class EmployeeController extends BaseController {
         runAsyncVoid(
                 () -> {
                     // 1. Actualizar nombre en la tabla employees
-                    Employee employee = employeeService.findById(employeeId);
-                    employee.setFullName(newFullName);
-                    employeeService.update(employee);
+                    employeeService.updateOwnName(employeeId, newFullName);
 
                     // 2. Actualizar sesión local
-                    SessionManager.updateFullName(newFullName);
+                    SessionManager.updateFullName(newFullName.trim());
 
                     // 3. Actualizar contraseña si se proporcionó
                     if (newPassword != null && !newPassword.isBlank()) {

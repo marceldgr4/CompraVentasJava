@@ -93,8 +93,11 @@ public class EmployeePanel extends BasePanel {
                 currentEmployees = list;
                 tableModel.setRowCount(0);
                 for (Employee e : list) {
+                    String roleDisplay = e.isSystemAdmin()
+                            ? e.getRol() + " (Sistema)"
+                            : String.valueOf(e.getRol());
                     tableModel.addRow(new Object[]{
-                        e.getId(), e.getEmail(), e.getFullName(), e.getRol(),
+                        e.getId(), e.getEmail(), e.getFullName(), roleDisplay,
                         e.isActive() ? "✅ Activo" : "❌ Inactivo"
                     });
                 }
@@ -116,12 +119,19 @@ public class EmployeePanel extends BasePanel {
 
         EmployeeEditDialog dlg = new EmployeeEditDialog((JFrame) SwingUtilities.getWindowAncestor(this), selected);
         dlg.setVisible(true);
-        if (dlg.isConfirmed()) refresh();
+        if (dlg.isConfirmed()) {
+            employeeController.update(dlg.getEmployee(), this, this::refresh, (m, e) -> showError(m));
+        }
     }
 
     private void toggleActive() {
         Employee selected = getSelectedEmployee();
         if (selected == null) return;
+
+        if (selected.isSystemAdmin()) {
+            showWarning("La cuenta administradora predeterminada del sistema no puede desactivarse.");
+            return;
+        }
 
         boolean nextState = !selected.isActive();
         employeeController.setActive(selected.getId(), nextState, selected.getFullName(), this, this::refresh, (m, e) -> showError(m));
@@ -130,6 +140,11 @@ public class EmployeePanel extends BasePanel {
     private void deleteEmployee() {
         Employee selected = getSelectedEmployee();
         if (selected == null) return;
+
+        if (selected.isSystemAdmin()) {
+            showWarning("La cuenta administradora predeterminada del sistema no puede eliminarse.");
+            return;
+        }
 
         employeeController.delete(selected.getId(), this, this::refresh, (m, e) -> showError(m));
     }

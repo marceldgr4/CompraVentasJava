@@ -93,6 +93,13 @@ public class EmployeeEditDialog extends BaseDialog {
         txtFullName.setText(employee.getFullName() != null ? employee.getFullName() : "");
         if (employee.getRol() != null) cmbRole.setSelectedItem(employee.getRol());
         chkActive.setSelected(employee.isActive());
+
+        if (employee.isSystemAdmin()) {
+            cmbRole.setEnabled(false);
+            cmbRole.setToolTipText("El rol del administrador predeterminado del sistema está protegido.");
+            chkActive.setEnabled(false);
+            chkActive.setToolTipText("La cuenta administradora predeterminada del sistema no puede desactivarse.");
+        }
     }
 
     private void doSave() {
