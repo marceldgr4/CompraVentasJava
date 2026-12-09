@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "CompraVenta (PostgreSQL Local)",
+      "Group": "CompraVenta",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "compraventa",
+      "Username": "compraventa_admin",
+      "SSLMode": "prefer"
+    }
+  }
+}
