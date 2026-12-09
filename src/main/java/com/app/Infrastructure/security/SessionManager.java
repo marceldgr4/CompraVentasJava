@@ -3,6 +3,7 @@ package com.app.Infrastructure.security;
 import com.app.Model.Enum.RolUser;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -40,6 +41,14 @@ public class SessionManager {
         public boolean isActive()    { return SessionManager.isActive(); }
         public String  getEmployeeId(){ return SessionManager.getEmployeeId(); }
         public String  getFullName() { return SessionManager.getFullName(); }
+    }
+
+    public static void startSession(
+            String employeeId,
+            String fullName,
+            RolUser rol) {
+        String localSessionId = UUID.randomUUID().toString();
+        startSession(employeeId, fullName, rol, localSessionId, null);
     }
 
     public static void startSession(

@@ -7,13 +7,19 @@ import com.app.Model.domain.Sale;
 import com.app.Model.domain.SalesDetail;
 import com.app.Service.exceptions.BusinessException;
 import com.app.Service.exceptions.ServiceException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.sql.*;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class SaleService {
 
+    private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
     private final SaleDao saleDao = new SaleDao();
 
     // ── READ ──────────────────────────────────────────────────────────────────
@@ -93,16 +99,20 @@ public class SaleService {
 
 
     private Sale saveViaStoredProcedure(Sale sale) throws SQLException {
-        StringBuilder items = new StringBuilder("[");
-        List<SalesDetail> details = sale.getDetails();
-        for (int i = 0; i < details.size(); i++) {
-            SalesDetail d = details.get(i);
-            if (i > 0) items.append(",");
-            items.append(String.format(
-                    "{\"article_id\":%d,\"amount\":%d,\"unit_price\":%s}",
-                    d.getArticleId(), d.getAmount(), d.getUnitPrice().toPlainString()));
+        List<Map<String, Object>> payload = new ArrayList<>();
+        for (SalesDetail d : sale.getDetails()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("article_id", d.getArticleId());
+            item.put("amount", d.getAmount());
+            item.put("unit_price", d.getUnitPrice());
+            payload.add(item);
         }
-        items.append("]");
+        String itemsJson;
+        try {
+            itemsJson = JSON_MAPPER.writeValueAsString(payload);
+        } catch (JsonProcessingException e) {
+            throw new SQLException("Error al serializar los detalles de venta a JSON", e);
+        }
 
         String sql = "SELECT public.register_sale(?::uuid, ?, ?::jsonb, ?)";
         try (Connection con = ConnectionPool.getConnection();
@@ -115,7 +125,7 @@ public class SaleService {
                 ps.setNull(2, Types.INTEGER);
             }
 
-            ps.setString(3, items.toString());
+            ps.setString(3, itemsJson);
             ps.setString(4, sale.getClienteNombreAnon());
 
             try (ResultSet rs = ps.executeQuery()) {

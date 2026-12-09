@@ -1,12 +1,12 @@
 package com.app.UI.Frame;
 
 import com.app.Controllers.AuthController;
+import com.app.UI.dialogs.SelfRegisterDialog;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
-import java.util.concurrent.ExecutionException;
 
 /**
  * LoginFrame rediseñado para coincidir exactamente con el mockup:
@@ -164,7 +164,7 @@ public class LoginFrame extends JFrame {
 
         // Campo email
         JLabel lblEmail = fieldLabel("Correo electrónico");
-        txtEmail = new RoundedField("admin@compraventa.com", false);
+        txtEmail = new RoundedField("correo@compraventa.com");
         txtEmail.setAlignmentX(LEFT_ALIGNMENT);
 
         // Campo contraseña
@@ -176,6 +176,10 @@ public class LoginFrame extends JFrame {
         // Botón
         btnLogin = buildLoginButton();
         btnLogin.setAlignmentX(LEFT_ALIGNMENT);
+
+        // Botón auto-registro
+        JButton btnRegister = buildRegisterLinkButton();
+        btnRegister.setAlignmentX(LEFT_ALIGNMENT);
 
         // Error label
         lblError = new JLabel(" ");
@@ -191,8 +195,10 @@ public class LoginFrame extends JFrame {
         panel.add(txtEmail);
         panel.add(lblPass);
         panel.add(txtPassword);
-        panel.add(Box.createRigidArea(new Dimension(0, 28)));
+        panel.add(Box.createRigidArea(new Dimension(0, 24)));
         panel.add(btnLogin);
+        panel.add(Box.createRigidArea(new Dimension(0, 12)));
+        panel.add(btnRegister);
         panel.add(lblError);
         panel.add(Box.createVerticalGlue());
 
@@ -235,6 +241,31 @@ public class LoginFrame extends JFrame {
         btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         btn.addActionListener(e -> doLogin());
         return btn;
+    }
+
+    private JButton buildRegisterLinkButton() {
+        JButton btn = new JButton("¿No tienes cuenta? Crear una cuenta nueva");
+        btn.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        btn.setForeground(BTN_BLUE);
+        btn.setContentAreaFilled(false);
+        btn.setBorderPainted(false);
+        btn.setFocusPainted(false);
+        btn.setHorizontalAlignment(SwingConstants.LEFT);
+        btn.setBorder(new EmptyBorder(2, 0, 2, 0));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.addActionListener(e -> openRegisterDialog());
+        return btn;
+    }
+
+    private void openRegisterDialog() {
+        SelfRegisterDialog dlg = new SelfRegisterDialog(this);
+        dlg.setVisible(true);
+        if (dlg.isConfirmed() && !dlg.getRegisteredEmail().isBlank()) {
+            txtEmail.setText(dlg.getRegisteredEmail());
+            txtPassword.setText("");
+            lblError.setText(" ");
+            txtPassword.requestFocusInWindow();
+        }
     }
 
     // ── Drag window ───────────────────────────────────────────────────────────
@@ -300,7 +331,7 @@ public class LoginFrame extends JFrame {
 
     private void setLoading(boolean loading) {
         btnLogin.setEnabled(!loading);
-        btnLogin.setText(loading ? "Iniciando..." : "Iniciar Sesión");
+        btnLogin.setText(loading ? "Iniciando..." : "Entrar al Sistema");
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -308,30 +339,25 @@ public class LoginFrame extends JFrame {
     // ═════════════════════════════════════════════════════════════════════════
 
     /**
-     * Campo de texto con bordes redondeados y borde azul al enfocar.
+     * Campo de texto con bordes redondeados y placeholder visual.
      */
     private static class RoundedField extends JTextField {
         private static final int R = 10;
         private boolean focused = false;
+        private final String placeholder;
 
-        RoundedField(String placeholder, boolean isPass) {
-            setText(placeholder);
+        RoundedField(String placeholder) {
+            this.placeholder = placeholder;
             setOpaque(false);
             setFont(new Font("Segoe UI", Font.PLAIN, 14));
-            setForeground(new Color(100, 110, 130));
+            setForeground(TEXT_DARK);
             setBorder(new EmptyBorder(12, 14, 12, 14));
             setPreferredSize(new Dimension(340, 50));
             setMaximumSize  (new Dimension(Integer.MAX_VALUE, 50));
 
             addFocusListener(new java.awt.event.FocusAdapter() {
-                public void focusGained(java.awt.event.FocusEvent e) {
-                    if (getText().equals(placeholder)) { setText(""); setForeground(new Color(15, 25, 50)); }
-                    focused = true; repaint();
-                }
-                public void focusLost(java.awt.event.FocusEvent e) {
-                    if (getText().isEmpty()) { setText(placeholder); setForeground(new Color(100, 110, 130)); }
-                    focused = false; repaint();
-                }
+                public void focusGained(java.awt.event.FocusEvent e) { focused = true; repaint(); }
+                public void focusLost  (java.awt.event.FocusEvent e) { focused = false; repaint(); }
             });
         }
 
@@ -345,6 +371,17 @@ public class LoginFrame extends JFrame {
             g2.drawRoundRect(1, 1, getWidth()-2, getHeight()-2, R*2, R*2);
             g2.dispose();
             super.paintComponent(g);
+            if (getText().isEmpty() && placeholder != null && !placeholder.isEmpty()) {
+                Graphics2D gp = (Graphics2D) g.create();
+                gp.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                gp.setColor(new Color(140, 150, 165));
+                gp.setFont(getFont());
+                Insets ins = getInsets();
+                FontMetrics fm = gp.getFontMetrics();
+                int y = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                gp.drawString(placeholder, ins.left, y);
+                gp.dispose();
+            }
         }
     }
 

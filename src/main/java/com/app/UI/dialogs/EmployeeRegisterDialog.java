@@ -8,7 +8,7 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * Diálogo para el registro de nuevos empleados en Supabase Auth.
+ * Diálogo para el registro de nuevos empleados en PostgreSQL local (solo Administradores).
  */
 public class EmployeeRegisterDialog extends BaseDialog {
 
